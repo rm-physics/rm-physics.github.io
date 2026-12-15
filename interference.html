@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2波源の干渉シミュレーター</title>
+<meta name="claude:search" content="2つの波源から出る円形波の干渉を調べる物理シミュレーター。波源の位相（同位相・逆位相）、振動数、波の速さ、位置を変え、水面を上から見た図で強め合う線と弱め合う線を観察できる。点Pまでの波の個数とその差を小数第一位まで表示し、各波源からPへ届く波を並べた経路図とPのy-tグラフも同時に描く。水面波投影装置（リップルタンク）のような画面。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday — 授業で投影して使う実験道具
+   IDEA 水面波投影装置（リップルタンク）：暗い水槽に明るい波面が光る
+   PICTURE 上から見た水槽（大）＋経路図＋y-tグラフ、すべて同じ時刻で動く
+   COLOUR 白地、水槽色 #0e3346、波源1 コーラル、波源2 青、強め合う マゼンタ
+   TYPE Zen Kaku Gothic New 700 + 400
+   LAYOUT PC：水槽（左）と解析パネル（右）、下に経路図とy-t。スマホ：縦積み */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#081118);--ink:light-dark(#0f1d26,#e6eef2);--mute:light-dark(#5a6b75,#93a6b0);--panel:light-dark(#eef4f7,#0f1f29);--line:light-dark(#cfdbe1,#22394a);--tank:#0e3346;--s1:light-dark(#e8552f,#ff7a59);--s2:light-dark(#1f7fd1,#5cb8ff);--hot:#d6336c;--grid:light-dark(#dbe5ea,#1c3242);--lamc:light-dark(#5b2fc9,#c7b4ff);--lamb:light-dark(#f1ecff,#1d1838)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Kaku Gothic New",system-ui,"Hiragino Sans",sans-serif;overflow-x:clip}
+h1,h2{line-height:1.1;letter-spacing:-.01em;margin:0}
+button,input{font:inherit;color:inherit}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--tank);color:#eaf6fb;padding:14px max(1.6vw,14px);display:flex;flex-wrap:wrap;gap:14px 28px;align-items:center;justify-content:space-between}
+.top h1{font-size:clamp(24px,3.2vw,34px);font-weight:700}
+.top p{margin:4px 0 0;color:#a9cbd9;font-size:14px}
+.trans{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid #3d6d84;background:#16485f;cursor:pointer;font-weight:700}
+.btn:hover{background:#1d5a76}
+.btn:focus-visible,.seg button:focus-visible,input:focus-visible,#tank:focus-visible{outline:3px solid #ffb703;outline-offset:2px}
+.btn.main{background:#ffb703;border-color:#ffb703;color:#10202b;min-width:128px}
+.spd{display:flex;align-items:center;gap:8px;font-size:14px;color:#cfe6ef}
+.spd input{width:110px;accent-color:#ffb703}
+.thm{display:inline-grid;grid-template-columns:repeat(3,auto);border:1px solid #3d6d84;border-radius:10px;overflow:hidden}
+.thm button{min-height:40px;padding:0 12px;border:0;background:#16485f;color:#eaf6fb;cursor:pointer;font-size:14px;font-weight:700}
+.thm button[aria-pressed=true]{background:#eaf6fb;color:#10202b}
+.thm button:focus-visible{outline:3px solid #ffb703;outline-offset:-3px}
+.tclock{font-size:14px;color:#cfe6ef;min-width:7em}
+</style>
+<header class="top">
+  <div>
+    <h1>2つの波源による干渉</h1>
+    <p>波源から点Pまでの「波の個数」の差で、強め合う・弱め合うを確かめる</p>
+  </div>
+  <div class="trans">
+    <button class="btn main" id="play" type="button">スタート</button>
+    <button class="btn" id="reset" type="button" title="設定はそのままで、波を出す前（t = 0）に戻す">はじめから</button>
+    <button class="btn" id="init" type="button" title="すべての設定と表示を最初の状態に戻す">初期状態に戻す</button>
+    <label class="spd">再生速度 <input type="range" id="spd" min="0.05" max="1" step="0.05" value="0.3"> <span id="spo" class="num">0.30倍</span></label>
+    <span class="tclock num" id="tclock">t = 0.00 s</span>
+    <div class="thm" role="group" aria-label="画面の色">
+      <button type="button" data-t="auto" aria-pressed="true">自動</button><button type="button" data-t="light" aria-pressed="false">ライト</button><button type="button" data-t="dark" aria-pressed="false">ダーク</button>
+    </div>
+  </div>
+</header>
+
+<style>
+.stage{padding:16px max(1.6vw,14px) 32px;display:grid;gap:16px}
+.toprow{display:grid;gap:16px;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:stretch}
+.midrow{display:grid;gap:16px;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:start}
+@media(max-width:1100px){.toprow{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1000px){.midrow{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.card h2{font-size:20px;margin-bottom:12px;display:flex;align-items:center;gap:10px}
+.step{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:16px}
+.cond{display:grid;gap:14px 22px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.cond h3{font-size:14px;color:var(--mute);margin:0 0 6px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:12px}
+.seg button{min-height:48px;border:0;background:var(--bg);cursor:pointer;font-weight:700;font-size:15px;padding:0 6px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.sl{display:grid;grid-template-columns:5.6em minmax(0,1fr) 8.6em;align-items:center;gap:8px;margin:4px 0;font-size:16px}
+.sl input{width:100%;accent-color:var(--ink);height:34px}
+.nv{display:flex;align-items:center;justify-content:flex-end;gap:5px;font-weight:700;font-size:15px}
+.sl .nv input{width:5.2em;height:40px;font-size:16px;font-weight:700;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);text-align:right;accent-color:auto}
+.sl .nv input:invalid{border-color:var(--hot)}
+.sl[hidden]{display:none}
+.lam{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:4px 0 0;padding:10px 14px;border-radius:12px;background:var(--lamb);color:var(--lamc);border:2px solid var(--lamc)}
+.lam .lt{font-size:22px;font-weight:700}
+.lam b{font-size:clamp(34px,4vw,44px);line-height:1}
+.lam small{font-size:13px;width:100%;color:var(--ink)}
+.lv{color:var(--lamc);font-weight:700}
+.coord{display:grid;grid-template-columns:auto repeat(2,minmax(0,1fr));gap:6px 8px;align-items:center;font-size:15px}
+.coord input{width:100%;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.coord .h{color:var(--mute);font-size:13px}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+.view{display:grid;gap:20px;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);align-items:start}
+@media(max-width:900px){.view{grid-template-columns:minmax(0,1fr)}}
+.tankbox{position:relative;aspect-ratio:3/2;border-radius:14px;overflow:hidden;background:var(--tank);box-shadow:inset 0 0 0 1px #1f4a60}
+#tank{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;display:block}
+.tg h3{font-size:14px;color:var(--mute);margin:14px 0 8px}
+.tg h3:first-of-type{margin-top:0}
+.tiles{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(185px,1fr))}
+.tile{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 12px;border:2px solid var(--line);border-radius:12px;background:var(--bg);font-size:15px;line-height:1.25;font-weight:700;cursor:pointer;user-select:none}
+.tile:has(input:checked){border-color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,var(--bg))}
+.tile input{width:22px;height:22px;margin:0;accent-color:var(--ink);flex:none}
+.tile small{font-weight:400;font-size:13px;color:var(--mute);margin-left:auto;text-align:right}
+.key{display:inline-block;width:26px;height:6px;border-radius:3px;flex:none}
+.gnote{font-size:13px;color:var(--mute);margin:8px 0 0}
+.cap{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;margin-top:10px;font-size:14px;color:var(--mute)}
+.cap p{margin:0;flex:1 1 280px}
+.scale{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.scale span{font-weight:700;color:var(--ink)}
+.scale i{display:block;width:120px;height:12px;border-radius:6px;background:linear-gradient(to right,rgb(14,48,66),rgb(58,118,142),rgb(205,238,248));box-shadow:inset 0 0 0 1px var(--line)}
+.scale em{font-style:normal;font-size:13px}
+.res{display:grid;gap:16px 24px;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr)}
+@media(max-width:1100px){.res{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.res>.vcol{grid-column:1/-1}}
+@media(max-width:640px){.res{grid-template-columns:minmax(0,1fr)}}
+.cnt{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:baseline;font-size:15px}
+.cnt .tag{font-weight:700;font-size:20px}
+.cnt .num{font-size:15px;color:var(--mute)}
+.cnt .num b{font-size:28px;color:var(--ink);margin:0 2px 0 6px}
+.cnt .num i{font-style:normal;color:var(--ink);font-size:16px}
+.cnt .dtag{font-size:16px;margin-top:6px}
+#ddf{margin-top:6px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;align-content:start}
+@media(max-width:420px){.two{grid-template-columns:minmax(0,1fr)}}
+.way{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.wh{font-size:13px;font-weight:700;color:var(--mute)}
+.big{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:4px 0 2px}
+.big b{font-size:clamp(30px,3.4vw,40px);line-height:1.05}
+.pcm{font-size:13px;color:var(--mute);margin:0;white-space:normal}
+.wv{font-size:14px;margin:4px 0 0;font-weight:700}
+.calc{display:grid;gap:12px}
+.cstep{display:grid;grid-template-columns:36px minmax(0,1fr);gap:10px;align-items:start;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.cn{width:36px;height:36px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-weight:700;font-size:18px}
+.cstep h3{font-size:17px;margin:5px 0 8px;color:var(--mute)}
+.eq{font-size:clamp(20px,1.75vw,28px);line-height:1.7;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .35em}
+.eq>span{white-space:nowrap}
+.eq .r{font-weight:700;font-size:1.3em;background:color-mix(in srgb,#ffb703 30%,transparent);border-radius:6px;padding:0 .2em}
+.rad{border-top:2px solid currentColor;padding:0 .15em;margin-left:.05em}
+.c1{color:var(--s1)}.c2{color:var(--s2)}
+.cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:10px}
+.box{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--panel)}
+.box h4{margin:0 0 4px;font-size:14px;color:var(--mute)}
+.vcol{margin-top:12px}
+.bars{margin:10px 0 0;max-width:620px}
+.bar{display:grid;grid-template-columns:2.6em minmax(0,1fr);align-items:center;gap:6px;font-size:13px;font-weight:700;margin:5px 0}
+.track{position:relative;height:16px}
+.fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background-color:color-mix(in srgb,var(--c) 35%,transparent);background-image:linear-gradient(to left,var(--c) 0 2px,transparent 2px);background-repeat:repeat-x;background-position:left top}
+.ex{position:absolute;top:-3px;bottom:-3px;border:2px solid var(--hot);border-radius:3px;background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--hot) 45%,transparent) 0 3px,transparent 3px 7px);display:none}
+.bcap{font-size:12.5px;color:var(--mute);margin:4px 0 0}
+.vband{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;margin-top:18px;padding:18px 22px;border-radius:14px;background:var(--bg);border:2px solid var(--line);transition:background .25s}
+.vband .vlab{font-size:18px;font-weight:700}
+.verdict{font-weight:700;font-size:clamp(34px,5vw,56px);line-height:1.1;letter-spacing:.02em}
+.vband.strong{background:var(--hot);border-color:var(--hot);color:#fff}
+.vband.weak{background:light-dark(#263238,#cfd8dc);border-color:transparent;color:light-dark(#fff,#10202b)}
+.vband .amp{margin:0;font-size:16px;flex:1 1 260px}
+.vband .amp b{font-size:22px}
+.why{font-size:14px;color:var(--mute);margin:8px 0 0}
+.arr{font-size:13px;color:var(--hot);margin:6px 0 0;min-height:1.2em}
+.snapb{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.sb{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:14px}
+.sb:hover{border-color:var(--ink)}
+</style>
+<main class="stage">
+<div class="toprow">
+<section class="card" aria-label="条件">
+  <h2><span class="step">1</span>条件を決める</h2>
+  <div class="cond">
+    <div>
+      <h3>波源の位相</h3>
+      <div class="seg" role="group" aria-label="波源の位相">
+        <button type="button" id="ph0" aria-pressed="true">同位相</button>
+        <button type="button" id="ph1" aria-pressed="false">逆位相</button>
+      </div>
+      <p class="lam"><span class="lt">波長 λ =</span><b class="num" id="lo">4.00 cm</b><small>水槽の左下の紫の目盛りが1波長の長さ（方眼1マス＝1 cm）。</small></p>
+    </div>
+    <div>
+      <h3>波長の決め方</h3>
+      <div class="seg" role="group" aria-label="波長の決め方">
+        <button type="button" id="mdL" aria-pressed="true">λ を直接決める</button>
+        <button type="button" id="mdV" aria-pressed="false">f と v から決める</button>
+      </div>
+      <div class="sl" id="rowL"><span>波長 λ</span><input type="range" id="lamS" min="1" max="10" step="0.5" value="4" aria-label="波長λのスライダー"><span class="nv"><input type="number" id="lamN" min="0.5" max="20" step="0.1" inputmode="decimal" value="4" aria-label="波長λ（cm）">cm</span></div>
+      <div class="sl"><span>振動数 f</span><input type="range" id="f" min="0.5" max="4" step="0.1" value="2" aria-label="振動数fのスライダー"><span class="nv"><input type="number" id="fN" min="0.2" max="5" step="0.1" inputmode="decimal" value="2" aria-label="振動数f（Hz）">Hz</span></div>
+      <div class="sl" id="rowV"><span>波の速さ v</span><input type="range" id="v" min="2" max="30" step="0.5" value="8" aria-label="波の速さvのスライダー"><span class="nv"><input type="number" id="vN" min="1" max="60" step="0.1" inputmode="decimal" value="8" aria-label="波の速さv（cm/s）">cm/s</span></div>
+      <p class="note" id="vnote"></p>
+    </div>
+    <div>
+      <h3>位置（図の上でドラッグしてもよい）</h3>
+      <div class="coord">
+        <span></span><span class="h">x [cm]</span><span class="h">y [cm]</span>
+        <b style="color:var(--s1)">波源S₁</b><input type="number" id="sx0" step="0.5"><input type="number" id="sy0" step="0.5">
+        <b style="color:var(--s2)">波源S₂</b><input type="number" id="sx1" step="0.5"><input type="number" id="sy1" step="0.5">
+        <b>点P</b><input type="number" id="px" step="0.5"><input type="number" id="py" step="0.5">
+      </div>
+      <p class="note">水槽は横60 cm × 縦40 cm、中心が原点。</p>
+    </div>
+  </div>
+</section>
+
+  <div class="card tg">
+    <h2>表示</h2>
+    <h3>水面に表示する波</h3>
+    <div class="tiles">
+      <label class="tile"><input type="checkbox" id="shSum" checked><span class="key" style="background:var(--ink)"></span>合成波</label>
+      <label class="tile"><input type="checkbox" id="shS1"><span class="key" style="background:var(--s1)"></span>S₁からの波</label>
+      <label class="tile"><input type="checkbox" id="shS2"><span class="key" style="background:var(--s2)"></span>S₂からの波</label>
+    </div>
+    <p class="gnote">S₁・S₂からの波は、実線が山、破線が谷。合成波を外して片方だけ選ぶと、その波だけの同心円になる。</p>
+    <h3>線を重ねる</h3>
+    <div class="tiles">
+      <label class="tile"><input type="checkbox" id="shAb"><span class="key" style="background:#ff4fa0"></span>腹線（強め合う）</label>
+      <label class="tile"><input type="checkbox" id="shNd"><span class="key" style="background:#061a26;box-shadow:0 0 0 1px #8fb3c2"></span>節線（弱め合う）</label>
+    </div>
+    <h3>置き方</h3>
+    <div class="tiles">
+      <label class="tile"><input type="checkbox" id="shGrid" checked>方眼（1 cm）</label>
+      <label class="tile"><input type="checkbox" id="snap" checked>0.5 cm刻みで置く</label>
+    </div>
+  </div>
+</div>
+<div class="midrow">
+<section aria-label="上から見た図">
+  <div>
+    <div class="tankbox"><canvas id="tank" tabindex="0" aria-label="水面を上から見た図。波源と点Pをドラッグで移動できます"></canvas></div>
+    <div class="cap">
+      <div class="scale" aria-label="水面の明るさと変位"><span>谷</span><i></i><span>山</span><em>水面の明るさ＝変位（中間の色が変位0）</em></div>
+      <p>波源S₁・S₂、点Pはドラッグで移動、空いた所をクリックすると点Pが移る。点Pは腹線・節線の近くで線の上に吸い付く。</p>
+    </div>
+  </div>
+<div class="lower">
+  <div>
+    <h2>S₁・P・S₂を一直線に並べた図</h2>
+    <p class="sub">S₁P、S₂Pの道のりをまっすぐに伸ばし、S₁（左）→ P ← S₂（右）の順に並べた図。目盛りは各波源から1波長ごと。Pでの2つの点が同じ高さなら同じ向きに揺れていて強め合い、上下逆なら打ち消し合う。</p>
+    <div class="fig"><canvas id="strip"></canvas></div>
+  </div>
+  <div>
+    <h2>点Pのy-tグラフ</h2>
+    <p class="sub">縦軸は変位（1つの波の振幅を1とする）、右端が現在の時刻。直近4周期分を表示（上の「表示」の選択に連動）。</p>
+    <div class="legend"><span><i class="key" style="background:var(--ink);height:5px"></i>合成波</span><span><i class="key" style="background:var(--s1)"></i>S₁からの波</span><span><i class="key" style="background:var(--s2)"></i>S₂からの波</span></div>
+    <div class="fig"><canvas id="yt"></canvas></div>
+  </div>
+</div>
+</section>
+<section class="card" aria-live="polite" aria-label="結果">
+  <h2><span class="step">2</span>結果：Pで強め合うか、弱め合うか</h2>
+  <div class="calc">
+    <div class="cstep"><span class="cn">①</span><div>
+      <h3>波源S₁・S₂から点Pまでの距離の差（経路差）を求める</h3>
+      <div class="eq" id="eq3"></div>
+      <div class="bars" aria-hidden="true">
+        <div class="bar"><span style="color:var(--s1)">S₁P</span><div class="track"><div class="fill" id="b1" style="--c:var(--s1)"></div><div class="ex" id="e1"></div></div></div>
+        <div class="bar"><span style="color:var(--s2)">S₂P</span><div class="track"><div class="fill" id="b2" style="--c:var(--s2)"></div><div class="ex" id="e2"></div></div></div>
+        <p class="bcap">波源をそろえて道のりを並べた図。目盛りは1波長ごと、斜線の部分が距離の差。</p>
+      </div>
+    </div></div>
+    <div class="cstep"><span class="cn">②</span><div>
+      <h3>距離の差を波長 λ と比べる</h3>
+      <div class="cmp">
+        <div class="box"><h4>距離の差を波長で割る</h4><div class="eq" id="dcm"></div><p class="wv" id="wv1"></p></div>
+        <div class="box"><h4>距離の差は波長の何個分か</h4><div class="eq" id="pcm"></div><p class="wv" id="wv2"></p></div>
+      </div>
+    </div></div>
+  </div>
+  <div class="vcol">
+    <p class="why" id="why"></p>
+    <p class="arr" id="arr"></p>
+    <div class="snapb"><button type="button" class="sb" id="toNd">Pを近くの節線にぴったり乗せる</button><button type="button" class="sb" id="toAb">Pを近くの腹線にぴったり乗せる</button></div>
+  </div>
+  <div class="vband" id="vband">
+    <span class="vlab">点Pでは</span>
+    <span class="verdict" id="verdict">—</span>
+    <p class="amp" id="amp"></p>
+  </div>
+</section>
+</div>
+</main>
+
+<style>
+.lower{margin-top:18px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+@media(max-width:800px){.lower{grid-template-columns:minmax(0,1fr)}}
+.lower h2{font-size:18px}
+.lower .sub{font-size:14px;color:var(--mute);margin:4px 0 10px}
+.fig{position:relative;min-height:260px;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-bottom:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.cv{position:absolute;width:0;height:0;overflow:hidden}
+</style>
+
+<span class="cv" id="cInk" style="color:var(--ink)"></span><span class="cv" id="cMute" style="color:var(--mute)"></span><span class="cv" id="cS1" style="color:var(--s1)"></span><span class="cv" id="cS2" style="color:var(--s2)"></span><span class="cv" id="cGrid" style="color:var(--grid)"></span><span class="cv" id="cPan" style="color:var(--panel)"></span>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const FW=60,FH=40,TAU=Math.PI*2;
+const st={f:2,v:8,anti:false,S:[{x:-6,y:0},{x:6,y:0}],P:{x:6,y:16},t:0,play:false,spd:0.3};
+const sh={sum:true,s1:false,s2:false,ab:false,nd:false,grid:true};
+const lam=()=>st.v/st.f;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const sub=['₁','₂'];
+function wv(i,r,t){if(t<0||r>st.v*t)return 0;return Math.sin(TAU*(st.f*t-r/lam())+(i===1&&st.anti?Math.PI:0));}
+const col=id=>getComputedStyle($(id)).color;
+
+/* ---------- 上から見た図 ---------- */
+const tk=$('tank'),tx=tk.getContext('2d');
+let GW=240,GH=160;const off=document.createElement('canvas');off.width=GW;off.height=GH;
+const ox=off.getContext('2d');let img=ox.createImageData(GW,GH);
+const lc=document.createElement('canvas');let linesDirty=true;
+let cw=1,ch=1,dpr=1;
+const K=()=>cw/FW;
+const toPx=p=>[(p.x+FW/2)*K(),(FH/2-p.y)*K()];
+const toCm=(px,py)=>({x:px/K()-FW/2,y:FH/2-py/K()});
+const BA=[58,118,142],CR=[205,238,248],TR=[14,48,66];
+function sizeTank(){const r=tk.getBoundingClientRect();cw=Math.max(1,r.width);ch=Math.max(1,r.height);dpr=window.devicePixelRatio||1;tk.width=Math.round(cw*dpr);tk.height=Math.round(ch*dpr);GW=Math.max(60,Math.round(cw/1.5));GH=Math.max(40,Math.round(GW*FH/FW));off.width=GW;off.height=GH;img=ox.createImageData(GW,GH);linesDirty=true;}
+function drawField(){
+  const m1=sh.sum||(sh.s1&&!sh.s2),m2=sh.sum||(sh.s2&&!sh.s1),dv=m1&&m2?2:1,d=img.data,t=st.t,L=lam(),f=st.f,vt=st.v*t,ph=st.anti?Math.PI:0,a=st.S[0],b=st.S[1];
+  for(let j=0;j<GH;j++){const y=FH/2-(j+.5)*FH/GH;
+    for(let i=0;i<GW;i++){const x=-FW/2+(i+.5)*FW/GW;let u=0;
+      if(m1||m2){const r1=Math.hypot(x-a.x,y-a.y),r2=Math.hypot(x-b.x,y-b.y);
+        if(m1&&r1<=vt)u+=Math.sin(TAU*(f*t-r1/L));if(m2&&r2<=vt)u+=Math.sin(TAU*(f*t-r2/L)+ph);u/=dv;}
+      const c=u>=0?CR:TR,w=Math.abs(u),o=(j*GW+i)*4;
+      d[o]=BA[0]+(c[0]-BA[0])*w;d[o+1]=BA[1]+(c[1]-BA[1])*w;d[o+2]=BA[2]+(c[2]-BA[2])*w;d[o+3]=255;}}
+  ox.putImageData(img,0,0);tx.imageSmoothingEnabled=true;tx.imageSmoothingQuality='high';tx.drawImage(off,0,0,cw,ch);
+}
+function buildLines(){
+  const w=Math.max(1,Math.round(cw)),h=Math.max(1,Math.round(ch));lc.width=w;lc.height=h;
+  const c=lc.getContext('2d'),id=c.createImageData(w,h),d=id.data,k=w/FW,L=lam(),a=st.S[0],b=st.S[1],s0=st.anti?.5:0;
+  for(let j=0;j<h;j++){const y=FH/2-(j+.5)/k;
+    for(let i=0;i<w;i++){const x=(i+.5)/k-FW/2;
+      const dx1=x-a.x,dy1=y-a.y,dx2=x-b.x,dy2=y-b.y,r1=Math.hypot(dx1,dy1),r2=Math.hypot(dx2,dy2);
+      if(r1<.3||r2<.3)continue;
+      const g=Math.hypot(dx1/r1-dx2/r2,dy1/r1-dy2/r2)/L;if(g<1e-4)continue;
+      const dd=(r1-r2)/L+s0,ps=Math.abs(dd-Math.round(dd))/g*k,pw=Math.abs(dd-.5-Math.round(dd-.5))/g*k,o=(j*w+i)*4;
+      if(sh.ab&&ps<1.2){d[o]=255;d[o+1]=79;d[o+2]=160;d[o+3]=255*(1-ps/1.6);}
+      else if(sh.nd&&pw<1){d[o]=6;d[o+1]=26;d[o+2]=38;d[o+3]=230*(1-pw/1.3);}}}
+  c.putImageData(id,0,0);linesDirty=false;
+}
+function drawFronts(i,color){
+  const [px,py]=toPx(st.S[i]),k=K(),L=lam(),ft=st.f*st.t+(i===1&&st.anti?.5:0),rmax=Math.min(st.v*st.t,90);
+  tx.strokeStyle=color;
+  for(const [o,dash] of [[.25,false],[-.25,true]]){
+    const base=L*(ft-o);let r=((base%L)+L)%L;
+    tx.lineWidth=dash?1.6:2.2;tx.globalAlpha=dash?.8:.95;
+    for(;r<=rmax;r+=L){if(r<.05)continue;const rp=r*k;
+      if(dash){const C=TAU*rp,n=8*Math.pow(2,Math.max(0,Math.floor(Math.log2(C/(8*14))))),per=C/n;tx.setLineDash([per*.55,per*.45]);tx.lineDashOffset=0;}else tx.setLineDash([]);
+      tx.beginPath();tx.arc(px,py,rp,0,TAU);tx.stroke();}
+  }
+  tx.setLineDash([]);tx.globalAlpha=1;
+}
+function label(t,x,y,c){tx.font='700 15px "Zen Kaku Gothic New",sans-serif';tx.lineWidth=4;tx.lineJoin='round';tx.strokeStyle='rgba(6,24,34,.9)';tx.strokeText(t,x,y);tx.fillStyle=c;tx.fillText(t,x,y);}
+function drawGrid(){
+  const k=K();
+  for(let c=-FW/2;c<=FW/2;c++){const x=Math.round((c+FW/2)*k)+.5;tx.strokeStyle=c===0?'rgba(255,255,255,.55)':c%5===0?'rgba(255,255,255,.3)':'rgba(255,255,255,.1)';tx.lineWidth=c%5===0?1.2:1;tx.beginPath();tx.moveTo(x,0);tx.lineTo(x,ch);tx.stroke();}
+  for(let c=-FH/2;c<=FH/2;c++){const y=Math.round((FH/2-c)*k)+.5;tx.strokeStyle=c===0?'rgba(255,255,255,.55)':c%5===0?'rgba(255,255,255,.3)':'rgba(255,255,255,.1)';tx.lineWidth=c%5===0?1.2:1;tx.beginPath();tx.moveTo(0,y);tx.lineTo(cw,y);tx.stroke();}
+  tx.font='12px "Zen Kaku Gothic New",sans-serif';tx.fillStyle='rgba(255,255,255,.75)';
+  const step=k*10<34?20:10;
+  tx.textAlign='center';tx.textBaseline='top';
+  for(let c=-FW/2+step;c<FW/2;c+=step){tx.fillText(c,(c+FW/2)*k,3);}
+  tx.textAlign='left';tx.textBaseline='middle';
+  for(let c=-FH/2+step;c<FH/2;c+=step){if(c===0)continue;tx.fillText(c,4,(FH/2-c)*k);}
+}
+function drawTank(){
+  tx.setTransform(dpr,0,0,dpr,0,0);
+  drawField();
+  if(sh.ab||sh.nd){if(linesDirty)buildLines();tx.drawImage(lc,0,0,cw,ch);}
+  if(sh.grid)drawGrid();
+  if(sh.s1)drawFronts(0,'#ff7a59');
+  if(sh.s2)drawFronts(1,'#5cb8ff');
+  if(st.t===0&&!st.play){const msg='条件を決めたら「スタート」で波が出始めます',fs=Math.max(14,Math.min(20,cw/34));
+    tx.font='700 '+fs+'px "Zen Kaku Gothic New",sans-serif';const w=tx.measureText(msg).width+32,h=fs+20,x=(cw-w)/2,y=ch-h-14;
+    tx.fillStyle='rgba(255,183,3,.95)';tx.beginPath();tx.roundRect?tx.roundRect(x,y,w,h,h/2):tx.rect(x,y,w,h);tx.fill();
+    tx.fillStyle='#10202b';tx.textAlign='center';tx.textBaseline='middle';tx.fillText(msg,cw/2,y+h/2+1);}
+  const [Px,Py]=toPx(st.P);
+  tx.setLineDash([4,4]);tx.lineWidth=1.5;
+  st.S.forEach((s,i)=>{const [x,y]=toPx(s);tx.strokeStyle=i?'rgba(92,184,255,.9)':'rgba(255,122,89,.9)';tx.beginPath();tx.moveTo(x,y);tx.lineTo(Px,Py);tx.stroke();});
+  tx.setLineDash([]);
+  st.S.forEach((s,i)=>{const [x,y]=toPx(s);tx.beginPath();tx.arc(x,y,8,0,TAU);tx.fillStyle=i?'#5cb8ff':'#ff7a59';tx.fill();tx.lineWidth=2;tx.strokeStyle='#fff';tx.stroke();
+    tx.textAlign='left';tx.textBaseline='middle';label('波源S'+sub[i],x+12,y+(y>ch-24?-14:14),'#fff');});
+  const yP=wv(0,dist(st.S[0],st.P),st.t)+wv(1,dist(st.S[1],st.P),st.t);
+  tx.beginPath();tx.arc(Px,Py,10,0,TAU);tx.fillStyle=`rgba(255,183,3,${.25+.35*Math.abs(yP)/2})`;tx.fill();tx.lineWidth=2.5;tx.strokeStyle='#ffb703';tx.stroke();
+  tx.beginPath();tx.arc(Px,Py,3,0,TAU);tx.fillStyle='#ffb703';tx.fill();
+  tx.textAlign=Px>cw-170?'right':'left';label('点P（考えている点）',Px+(Px>cw-170?-14:14),Py-14,'#ffb703');
+  const k=K(),lw=lam()*k,x0=Math.round(5*k)+.5,y0=Math.round((FH-5)*k)+.5;
+  tx.lineCap='butt';tx.lineWidth=7;tx.strokeStyle='rgba(6,24,34,.75)';tx.beginPath();tx.moveTo(x0,y0);tx.lineTo(x0+lw,y0);tx.stroke();
+  tx.strokeStyle='#c7b4ff';tx.lineWidth=3;
+  tx.beginPath();tx.moveTo(x0,y0);tx.lineTo(x0+lw,y0);tx.moveTo(x0,y0-k*.6);tx.lineTo(x0,y0+k*.6);tx.moveTo(x0+lw,y0-k*.6);tx.lineTo(x0+lw,y0+k*.6);tx.stroke();
+  tx.textAlign='left';tx.textBaseline='bottom';label('λ = '+(+lam().toFixed(2))+' cm',x0,y0-k*.6-3,'#c7b4ff');
+}
+
+/* ---------- 経路図 ---------- */
+const sc=$('strip'),sx=sc.getContext('2d');
+function fit(c,ctx){const r=c.getBoundingClientRect(),d=window.devicePixelRatio||1,w=Math.round(r.width*d),h=Math.round(r.height*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}ctx.setTransform(d,0,0,d,0,0);return[r.width,r.height];}
+function drawStrip(){
+  const [W,H]=fit(sc,sx),ink=col('cInk'),mute=col('cMute'),cs=[col('cS1'),col('cS2')],pan=col('cPan');
+  sx.clearRect(0,0,W,H);
+  const L=lam(),rs=st.S.map(s=>dist(s,st.P)),t=st.t,m=W<520?18:30,left=m,right=W-m,top=34;
+  const k=(right-left)/Math.max(rs[0]+rs[1],L),xP=left+rs[0]*k,cy=top+(H-top-34)/2,amp=Math.min(70,(H-top-34)*.36);
+  const xs=[left,right],dir=[1,-1];
+  sx.setLineDash([5,4]);sx.strokeStyle=mute;sx.lineWidth=1.2;sx.beginPath();sx.moveTo(xP,top-6);sx.lineTo(xP,H-8);sx.stroke();sx.setLineDash([]);
+  sx.strokeStyle=mute;sx.globalAlpha=.6;sx.lineWidth=1;sx.beginPath();sx.moveTo(left,cy);sx.lineTo(right,cy);sx.stroke();sx.globalAlpha=1;
+  const step=L*k<16?5:1;
+  for(let i=0;i<2;i++){
+    const x0=xs[i],dr=dir[i],n=(Math.round(rs[i]/L*100)/100).toFixed(2);
+    sx.fillStyle=cs[i];sx.font='12px "Zen Kaku Gothic New",sans-serif';sx.textAlign='center';sx.textBaseline='top';
+    for(let q=1;q*L<=rs[i]+1e-9;q++){const xx=x0+dr*q*L*k;sx.fillRect(xx-.5,cy+amp+4,1,7);if(q%step===0)sx.fillText(q,xx,cy+amp+12);}
+    sx.strokeStyle=cs[i];sx.lineWidth=2.4;sx.beginPath();
+    const len=rs[i]*k;
+    for(let d=0;d<=len+.01;d+=1.5){const s=Math.min(rs[i],d/k),x=x0+dr*Math.min(d,len),y=cy-amp*wv(i,s,t);d?sx.lineTo(x,y):sx.moveTo(x,y);}
+    sx.stroke();
+    sx.beginPath();sx.arc(x0,cy,7,0,TAU);sx.fillStyle=cs[i];sx.fill();
+    sx.fillStyle=ink;sx.font='700 14px "Zen Kaku Gothic New",sans-serif';sx.textBaseline='bottom';
+    sx.textAlign=i?'right':'left';sx.fillText(i?`点P ← 波源S₂：${n} 個`:`波源S₁ → 点P：${n} 個`,x0,top-8);
+  }
+  const y1=wv(0,rs[0],t),y2=wv(1,rs[1],t);
+  [[y1,cs[0]],[y2,cs[1]]].forEach(([y,c])=>{sx.beginPath();sx.arc(xP,cy-amp*y,6,0,TAU);sx.fillStyle=c;sx.fill();sx.lineWidth=2;sx.strokeStyle=pan;sx.stroke();});
+  sx.fillStyle=ink;sx.font='700 14px "Zen Kaku Gothic New",sans-serif';sx.textAlign='center';sx.textBaseline='top';sx.fillText('点P',xP,H-26);
+  sx.textBaseline='bottom';sx.font='13px "Zen Kaku Gothic New",sans-serif';
+  const f=(r,y)=>r>st.v*t?'未到達':(y>=0?'+':'−')+Math.abs(y).toFixed(2);
+  sx.textAlign=xP>W/2?'right':'left';sx.textBaseline='top';sx.fillStyle=mute;sx.fillText(`S₁から ${f(rs[0],y1)}　S₂から ${f(rs[1],y2)}`,xP+(xP>W/2?-8:8),top+2);
+}
+
+/* ---------- y-tグラフ ---------- */
+const yc=$('yt'),yx=yc.getContext('2d');
+function drawYT(){
+  const [W,H]=fit(yc,yx),ink=col('cInk'),mute=col('cMute'),grid=col('cGrid'),cs=[col('cS1'),col('cS2')];
+  yx.clearRect(0,0,W,H);
+  const ml=40,mr=14,mt=14,mb=32,Tw=4/st.f,t1=st.t,t0=t1-Tw,pw=W-ml-mr;
+  const X=tt=>ml+(tt-t0)/Tw*pw,Y=v=>mt+(2.2-v)/4.4*(H-mt-mb);
+  yx.font='13px "Zen Kaku Gothic New",sans-serif';yx.textAlign='right';yx.textBaseline='middle';
+  for(const v of [-2,-1,0,1,2]){yx.strokeStyle=v?grid:mute;yx.lineWidth=1;yx.beginPath();yx.moveTo(ml,Y(v));yx.lineTo(W-mr,Y(v));yx.stroke();yx.fillStyle=mute;yx.fillText(v>0?'+'+v:v<0?'−'+(-v):'0',ml-6,Y(v));}
+  yx.textAlign='center';yx.textBaseline='top';const T=1/st.f;
+  for(let m=Math.ceil(t0/T);m*T<=t1+1e-9;m++){const xx=X(m*T);if(xx<ml-1)continue;yx.strokeStyle=grid;yx.beginPath();yx.moveTo(xx,mt);yx.lineTo(xx,H-mb);yx.stroke();
+    if(W>=520||m%2===0){yx.fillStyle=mute;yx.fillText((m*T).toFixed(m*T<10?2:1),xx,H-mb+6);}}
+  yx.textAlign='right';yx.fillText('t [s]',W-mr,H-16);
+  const r=st.S.map(s=>dist(s,st.P)),N=Math.max(2,Math.floor(pw));
+  const plot=(fn,c,lw)=>{yx.strokeStyle=c;yx.lineWidth=lw;yx.beginPath();for(let q=0;q<=N;q++){const tt=t0+Tw*q/N,x=X(tt),y=Y(fn(tt));q?yx.lineTo(x,y):yx.moveTo(x,y);}yx.stroke();};
+  if(sh.s1)plot(tt=>wv(0,r[0],tt),cs[0],1.8);
+  if(sh.s2)plot(tt=>wv(1,r[1],tt),cs[1],1.8);
+  if(sh.sum)plot(tt=>wv(0,r[0],tt)+wv(1,r[1],tt),ink,2.8);
+}
+
+/* ---------- 解析パネル ---------- */
+function updatePanel(){
+  const L=lam(),r1=dist(st.S[0],st.P),r2=dist(st.S[1],st.P),Ls=+L.toFixed(2);
+  const q1=Math.round(r1*100)/100,q2=Math.round(r2*100)/100,pd=Math.round(Math.abs(r1-r2)*100)/100,d=Math.round(pd/L*100),pl=d;
+  const F=x=>String(+x.toFixed(2)).replace('-','−'),Pn=x=>x<0?`(${F(x)})`:F(x);
+  $('eq3').innerHTML=`<span>|<b class="c1">S₁P</b> − <b class="c2">S₂P</b>|</span><span>= |<span class="c1">${q1.toFixed(2)}</span> − <span class="c2">${q2.toFixed(2)}</span>|</span><span>= <b class="r">${pd.toFixed(2)} cm</b></span>`;
+  $('dcm').innerHTML=`<span>${pd.toFixed(2)} cm ÷ <span class="lv">${Ls} cm</span></span><span>= <b class="r">${(d/100).toFixed(2)} 個</b></span>`;
+  $('pcm').innerHTML=`<span>${pd.toFixed(2)} cm</span><span>= <b class="r">${(pl/100).toFixed(2)}</b> × <span class="lv">${Ls} cm</span></span>`;
+  $('wv1').textContent=(d%100===0?`→ 個数の差は整数（${d/100} 個）`:d%100===50?`→ 個数の差は半個ずれ（${(d/100).toFixed(1)} 個）`:'→ 整数でも半個ずれでもない');
+  $('wv2').textContent=(pl%100===0?`→ 波長の整数倍（${pl/100}λ）`:pl%100===50?`→ 半波長のずれ（${(pl/100).toFixed(1)}λ）`:`→ 波長 ${(pl/100).toFixed(2)} 個分。整数倍でも半波長ずれでもない`);
+  const Rm=Math.max(r1,r2,1e-6),bs=[[r1,'b1','e1'],[r2,'b2','e2']];
+  for(const [r,bi,ei] of bs){const b=$(bi);b.style.width=(r/Rm*100)+'%';b.style.backgroundSize=r>1e-6?`${Math.min(100,L/r*100)}% 100%`:'';const e=$(ei);
+    const longer=r>=Math.max(r1,r2)-1e-9&&pd>1e-6;e.style.display=longer?'block':'none';if(longer){e.style.left=(Math.min(r1,r2)/Rm*100)+'%';e.style.width=(pd/Rm*100)+'%';}}
+  const ex=Math.abs(r1-r2)/L,amp=2*Math.abs(Math.cos(Math.PI*ex+(st.anti?Math.PI/2:0)));
+  const isInt=d%100===0,isHalf=d%100===50,v=$('verdict');
+  const kind=isInt?(st.anti?'weak':'strong'):isHalf?(st.anti?'strong':'weak'):'';
+  v.className='verdict';$('vband').className='vband '+kind;v.textContent=kind==='strong'?'強め合う':kind==='weak'?'弱め合う':'強め合いも弱め合いもしない';
+  $('amp').innerHTML=amp<.005?'両方の波が届いた後、点Pの振幅は <b>0</b>（まったく揺れない）':`両方の波が届いた後、点Pの振幅は1つの波の振幅の <b class="num">${amp.toFixed(2)}</b> 倍`;
+  $('why').textContent=st.anti
+    ?'逆位相の波源なので条件が入れ替わる。個数の差が整数 ＝ 経路差が波長の整数倍（mλ）なら弱め合い、個数の差が0.5, 1.5 … ＝ 経路差が半波長のずれ（(m + 1/2)λ）なら強め合う。'
+    :'同位相の波源。個数の差が整数 ＝ 経路差が波長の整数倍（mλ）なら強め合い、個数の差が0.5, 1.5 … ＝ 経路差が半波長のずれ（(m + 1/2)λ）なら弱め合う（m = 0, 1, 2 …）。';
+  const vt=st.v*st.t,late=[r1,r2].map((r,i)=>r>vt?'S'+sub[i]:'').filter(Boolean);
+  $('arr').textContent=late.length?`${late.join('・')}からの波はまだPに届いていません（届くまで待つと判定どおりの揺れになる）`:'';
+}
+function syncInputs(){
+  const set=(id,v)=>{const e=$(id);if(document.activeElement!==e)e.value=+v.toFixed(2);};
+  set('sx0',st.S[0].x);set('sy0',st.S[0].y);set('sx1',st.S[1].x);set('sy1',st.S[1].y);set('px',st.P.x);set('py',st.P.y);
+}
+const clampP=p=>{p.x=Math.max(-FW/2,Math.min(FW/2,p.x));p.y=Math.max(-FH/2,Math.min(FH/2,p.y));};
+
+/* ---------- 操作 ---------- */
+let drag=null;
+function moveTo(px,py){
+  const p=toCm(px,py);if($('snap').checked){p.x=Math.round(p.x*2)/2;p.y=Math.round(p.y*2)/2;}clampP(p);
+  if(drag==='P'){const q=toCm(px,py),L=lam(),s0=st.anti?.5:0,k=K();let best=null,bd=10;
+    for(const node of [true,false]){
+      const P={x:q.x,y:q.y},d0=(dist(st.S[0],P)-dist(st.S[1],P))/L+s0,tg=node?Math.round(d0-.5)+.5:Math.round(d0);
+      for(let n=0;n<12;n++){const r1=dist(st.S[0],P),r2=dist(st.S[1],P);if(r1<1e-6||r2<1e-6)break;const gx=(P.x-st.S[0].x)/r1-(P.x-st.S[1].x)/r2,gy=(P.y-st.S[0].y)/r1-(P.y-st.S[1].y)/r2,g2=gx*gx+gy*gy;if(g2<1e-6)break;const e=((r1-r2)/L+s0-tg)*L;P.x-=e*gx/g2;P.y-=e*gy/g2;}
+      const ok=Math.abs((dist(st.S[0],P)-dist(st.S[1],P))/L+s0-tg)<1e-6,D=Math.hypot(P.x-q.x,P.y-q.y)*k;
+      if(ok&&D<bd){bd=D;best=P;}}
+    if(best){p.x=best.x;p.y=best.y;clampP(p);}}
+  const o=drag==='P'?st.P:st.S[+drag];o.x=p.x;o.y=p.y;if(drag!=='P')linesDirty=true;syncInputs();updatePanel();
+}
+tk.addEventListener('pointerdown',e=>{
+  const r=tk.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+  drag='P';
+  for(const [n,p] of [['P',st.P],['0',st.S[0]],['1',st.S[1]]]){const [qx,qy]=toPx(p);if(Math.hypot(qx-px,qy-py)<20){drag=n;break;}}
+  try{tk.setPointerCapture(e.pointerId);}catch(_){}moveTo(px,py);
+});
+tk.addEventListener('pointermove',e=>{if(!drag)return;const r=tk.getBoundingClientRect();moveTo(e.clientX-r.left,e.clientY-r.top);});
+const end=()=>{drag=null;};tk.addEventListener('pointerup',end);tk.addEventListener('pointercancel',end);
+tk.addEventListener('keydown',e=>{const m={ArrowLeft:[-.5,0],ArrowRight:[.5,0],ArrowUp:[0,.5],ArrowDown:[0,-.5]}[e.key];if(!m)return;e.preventDefault();st.P.x+=m[0];st.P.y+=m[1];clampP(st.P);syncInputs();updatePanel();});
+[['sx0',0,'x'],['sy0',0,'y'],['sx1',1,'x'],['sy1',1,'y'],['px','P','x'],['py','P','y']].forEach(([id,w,ax])=>{
+  $(id).addEventListener('input',e=>{const v=parseFloat(e.target.value);if(!isFinite(v))return;const o=w==='P'?st.P:st.S[w];o[ax]=v;clampP(o);if(w!=='P')linesDirty=true;updatePanel();});
+  $(id).addEventListener('change',syncInputs);
+});
+function ontoLine(P0,node){
+  const L=lam(),s0=st.anti?.5:0,dd=p=>(dist(st.S[0],p)-dist(st.S[1],p))/L+s0;
+  const grad=p=>{const r1=dist(st.S[0],p),r2=dist(st.S[1],p);if(r1<1e-6||r2<1e-6)return[0,0];return[(p.x-st.S[0].x)/r1-(p.x-st.S[1].x)/r2,(p.y-st.S[0].y)/r1-(p.y-st.S[1].y)/r2];};
+  const d0=dd(P0),t0=node?Math.round(d0-.5)+.5:Math.round(d0);
+  if(Math.abs(d0-t0)<1e-9)return{x:P0.x,y:P0.y};
+  let best=null,bd=Infinity;
+  for(const target of [t0,t0-1,t0+1]){
+    let P=null,pd=Infinity,gx,gy;
+    for(let x=-FW/2;x<=FW/2;x+=.4)for(let y=-FH/2;y<=FH/2;y+=.4){const q={x,y},[ax,ay]=grad(q),g=Math.hypot(ax,ay)/L;if(g<1e-4)continue;
+      if(Math.abs(dd(q)-target)/g<.4){const D=Math.hypot(x-P0.x,y-P0.y);if(D<pd){pd=D;P=q;}}}
+    if(!P)continue;
+    for(let n=0;n<40;n++){[gx,gy]=grad(P);const g2=gx*gx+gy*gy;if(g2<1e-10)break;const e=(dd(P)-target)*L;P.x-=e*gx/g2;P.y-=e*gy/g2;if(Math.abs(e)<1e-10)break;}
+    if(Math.abs(dd(P)-target)>1e-6||Math.abs(P.x)>FW/2||Math.abs(P.y)>FH/2)continue;
+    const D=Math.hypot(P.x-P0.x,P.y-P0.y);if(D<bd){bd=D;best=P;}
+  }
+  return best;
+}
+function snapLine(node){
+  const P=ontoLine(st.P,node);if(!P)return;
+  st.P.x=P.x;st.P.y=P.y;
+  const id=node?'shNd':'shAb';if(!$(id).checked){$(id).checked=true;sh[node?'nd':'ab']=true;linesDirty=true;}
+  syncInputs();updatePanel();
+}
+$('toNd').onclick=()=>snapLine(true);$('toAb').onclick=()=>snapLine(false);
+const setPh=a=>{st.anti=a;$('ph0').setAttribute('aria-pressed',!a);$('ph1').setAttribute('aria-pressed',a);linesDirty=true;updatePanel();};
+$('ph0').onclick=()=>setPh(false);$('ph1').onclick=()=>setPh(true);
+let mode='lam';
+const PV={lam:4,f:2,v:8},LIM={lam:[.5,20],f:[.2,5],v:[1,60]},IDS={lam:['lamS','lamN'],f:['f','fN'],v:['v','vN']};
+const fmt=x=>String(+x.toFixed(2));
+function showVals(skip){for(const k in IDS){const [sl,nu]=IDS[k];if(sl!==skip)$(sl).value=PV[k];if(nu!==skip&&document.activeElement!==$(nu))$(nu).value=fmt(PV[k]);}}
+const fv=(skip)=>{st.f=PV.f;
+  if(mode==='lam'){st.v=PV.f*PV.lam;PV.v=st.v;$('vnote').textContent=`波の速さ v = f × λ = ${fmt(st.v)} cm/s（自動で決まる）`;}
+  else{st.v=PV.v;PV.lam=st.v/st.f;$('vnote').textContent=`波長 λ = v ÷ f = ${fmt(PV.lam)} cm（自動で決まる）`;}
+  showVals(skip);$('lo').textContent=fmt(lam())+' cm';linesDirty=true;updatePanel();};
+function setVal(k,x,from){if(!isFinite(x))return;PV[k]=Math.min(LIM[k][1],Math.max(LIM[k][0],x));fv(from);}
+for(const k in IDS){const [sl,nu]=IDS[k];
+  $(sl).oninput=()=>setVal(k,+$(sl).value,sl);
+  $(nu).addEventListener('input',()=>{const x=parseFloat($(nu).value);if(isFinite(x)&&x>=LIM[k][0]&&x<=LIM[k][1])setVal(k,x,nu);});
+  $(nu).addEventListener('change',()=>{const x=parseFloat($(nu).value);if(isFinite(x))setVal(k,x,'');else $(nu).value=fmt(PV[k]);});
+  $(nu).addEventListener('keydown',e=>{if(e.key==='Enter')$(nu).blur();});}
+const setMode=m=>{mode=m;$('mdL').setAttribute('aria-pressed',m==='lam');$('mdV').setAttribute('aria-pressed',m==='vf');$('rowL').hidden=m!=='lam';$('rowV').hidden=m==='lam';fv('');};
+$('mdL').onclick=()=>setMode('lam');$('mdV').onclick=()=>setMode('vf');
+$('spd').oninput=()=>{st.spd=+$('spd').value;$('spo').textContent=st.spd.toFixed(2)+'倍';};
+const pl=()=>{$('play').textContent=st.play?'一時停止':(st.t>0?'再開':'スタート');};
+$('play').onclick=()=>{st.play=!st.play;pl();};
+$('init').onclick=()=>{
+  st.S[0].x=-6;st.S[0].y=0;st.S[1].x=6;st.S[1].y=0;st.P.x=6;st.P.y=16;st.t=0;st.play=false;
+  PV.lam=4;PV.f=2;PV.v=8;setMode('lam');$('spd').value=.3;$('spd').oninput();
+  [['shSum',true],['shS1',false],['shS2',false],['shAb',false],['shNd',false],['shGrid',true],['snap',true]].forEach(([id,v])=>{$(id).checked=v;});
+  sh.sum=true;sh.s1=false;sh.s2=false;sh.ab=false;sh.nd=false;sh.grid=true;
+  setPh(false);fv();pl();linesDirty=true;syncInputs();updatePanel();
+};
+$('reset').onclick=()=>{st.t=0;st.play=false;pl();updatePanel();};
+[['shSum','sum'],['shS1','s1'],['shS2','s2'],['shAb','ab'],['shNd','nd'],['shGrid','grid']].forEach(([id,k])=>{$(id).onchange=e=>{sh[k]=e.target.checked;linesDirty=true;};});
+
+/* ---------- 画面の色 ---------- */
+const host=document.documentElement.getAttribute('data-theme');
+function setTheme(t,save){
+  if(t==='auto'){if(host)document.documentElement.setAttribute('data-theme',host);else document.documentElement.removeAttribute('data-theme');}
+  else document.documentElement.setAttribute('data-theme',t);
+  document.querySelectorAll('.thm button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));
+  if(save){try{localStorage.setItem('wi-theme',t);}catch(_){}}
+}
+document.querySelectorAll('.thm button').forEach(b=>b.onclick=()=>setTheme(b.dataset.t,true));
+{let t='auto';try{t=localStorage.getItem('wi-theme')||'auto';}catch(_){}setTheme(t,false);}
+
+/* ---------- ループ ---------- */
+const tro=new ResizeObserver(()=>sizeTank());tro.observe(tk);
+sizeTank();setMode('lam');syncInputs();updatePanel();
+let last=0,acc=0;
+function frame(ts){
+  const dt=last?Math.min(.05,(ts-last)/1000):0;last=ts;
+  if(st.play)st.t+=dt*st.spd;
+  try{drawTank();drawStrip();drawYT();}catch(err){console.error(err);}
+  $('tclock').textContent='t = '+st.t.toFixed(2)+' s';
+  acc+=dt;if(acc>.2){acc=0;updatePanel();}
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
