@@ -139,6 +139,35 @@ button,input{font:inherit;color:inherit}
 .box{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--panel)}
 .box h4{margin:0 0 4px;font-size:14px;color:var(--mute)}
 .vcol{margin-top:12px}
+@media(max-width:1300px){
+.midrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.midrow .card{padding:12px 14px}
+.midrow .card h2{font-size:18px;margin-bottom:8px}
+.calc{gap:8px}
+.cstep{grid-template-columns:28px minmax(0,1fr);gap:8px;padding:10px 12px}
+.cn{width:28px;height:28px;font-size:15px}
+.cstep h3{font-size:15px;margin:2px 0 4px}
+.eq{font-size:20px;line-height:1.5}
+.eq .r{font-size:1.15em}
+.bars{margin-top:4px}
+.track{height:12px}
+.bcap{font-size:12px;margin-top:2px}
+.cmp{grid-template-columns:minmax(0,1fr);gap:6px}
+.box{padding:8px 10px}
+.box h4{font-size:13px}
+.wv{font-size:13px;margin-top:2px}
+.box .eq{font-size:19px}
+.box{padding:6px 10px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 12px;align-items:baseline}
+.box h4{grid-column:1/-1;margin:0}
+.box .wv{margin:0}
+.vband{margin-top:10px;padding:10px 16px;gap:2px 16px}
+.vband .vlab{font-size:16px}
+.verdict{font-size:38px}
+.vband .amp{font-size:14px}
+.vband .amp b{font-size:18px}
+.why{font-size:13px}
+}
+@media(max-width:1000px){.midrow{grid-template-columns:minmax(0,1fr)}}
 .bars{margin:10px 0 0;max-width:620px}
 .bar{display:grid;grid-template-columns:2.6em minmax(0,1fr);align-items:center;gap:6px;font-size:13px;font-weight:700;margin:5px 0}
 .track{position:relative;height:16px}
@@ -243,12 +272,12 @@ button,input{font:inherit;color:inherit}
   <h2><span class="step">2</span>結果：Pで強め合うか、弱め合うか</h2>
   <div class="calc">
     <div class="cstep"><span class="cn">①</span><div>
-      <h3>波源S₁・S₂から点Pまでの距離の差（経路差）を求める</h3>
+      <h3>距離の差（経路差）を求める</h3>
       <div class="eq" id="eq3"></div>
       <div class="bars" aria-hidden="true">
         <div class="bar"><span style="color:var(--s1)">S₁P</span><div class="track"><div class="fill" id="b1" style="--c:var(--s1)"></div><div class="ex" id="e1"></div></div></div>
         <div class="bar"><span style="color:var(--s2)">S₂P</span><div class="track"><div class="fill" id="b2" style="--c:var(--s2)"></div><div class="ex" id="e2"></div></div></div>
-        <p class="bcap">波源をそろえて道のりを並べた図。目盛りは1波長ごと、斜線の部分が距離の差。</p>
+        <p class="bcap">波源をそろえて道のりを並べた図（目盛り＝1波長、斜線＝距離の差）</p>
       </div>
     </div></div>
     <div class="cstep"><span class="cn">②</span><div>
@@ -259,15 +288,15 @@ button,input{font:inherit;color:inherit}
       </div>
     </div></div>
   </div>
-  <div class="vcol">
-    <p class="why" id="why"></p>
-    <p class="arr" id="arr"></p>
-    <div class="snapb"><button type="button" class="sb" id="toNd">Pを近くの節線にぴったり乗せる</button><button type="button" class="sb" id="toAb">Pを近くの腹線にぴったり乗せる</button></div>
-  </div>
   <div class="vband" id="vband">
     <span class="vlab">点Pでは</span>
     <span class="verdict" id="verdict">—</span>
     <p class="amp" id="amp"></p>
+  </div>
+  <div class="vcol">
+    <p class="why" id="why"></p>
+    <p class="arr" id="arr"></p>
+    <div class="snapb"><button type="button" class="sb" id="toNd">Pを近くの節線にぴったり乗せる</button><button type="button" class="sb" id="toAb">Pを近くの腹線にぴったり乗せる</button></div>
   </div>
 </section>
 </div>
